@@ -56,19 +56,6 @@ def normalize(value: str) -> str:
     return re.sub(r"\s+", " ", str(value).strip()).casefold()
 
 
-def parse_mythic_rules(value: str):
-    rules_text = str(value or "").strip()
-    lines = rules_text.splitlines()
-    is_mythic = any(line.strip().casefold() == "mythic" for line in lines)
-    if not is_mythic:
-        return rules_text, False
-
-    remaining_lines = [
-        line for line in lines if line.strip().casefold() != "mythic"
-    ]
-    return "\n".join(remaining_lines).strip(), True
-
-
 def stable_key(prefix: str, value: str) -> str:
     digest = hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:12]
     return f"{prefix}_{digest}"
@@ -110,6 +97,13 @@ def build_csv_url(sheet_url: str) -> str:
 @st.cache_data(ttl=300, show_spinner=False)
 def load_sheet(csv_url: str) -> pd.DataFrame:
     return pd.read_csv(csv_url)
+
+
+@st.cache_data(ttl=900, max_entries=512, show_spinner=False)
+def render_library_card(row_items) -> bytes:
+    from chasm_card_generator_v12 import render_card_preview_png
+
+    return render_card_preview_png(dict(row_items))
 
 
 def parse_list(text: str):
@@ -330,21 +324,6 @@ def render_filter(df: pd.DataFrame, column: str, label: str, key: str, help_text
     if not values:
         return []
     return st.multiselect(label, values, key=key, help=help_text)
-
-
-def metadata_for_card(row, columns):
-    labels = [
-        ("Type", columns["type"]),
-        ("Depth", columns["depth"]),
-        ("Range", columns["range"]),
-        ("Speed", columns["speed"]),
-        ("Equip slots", columns["equip_slots"]),
-    ]
-    parts = []
-    for label, column in labels:
-        if column and str(row.get(column, "")).strip():
-            parts.append(f"{label}: {row[column]}")
-    return " · ".join(parts)
 
 
 def add_cards(name: str, amount: int = 1):
@@ -669,15 +648,15 @@ with tabs[1]:
     result_controls[0].metric("Matching cards", len(filtered))
     with result_controls[1]:
         page_size = st.selectbox(
-            "Cards per page", [12, 24, 48], index=1, key="page_size_v12"
+            "Cards per page", [20, 40, 80], index=0, key="page_size_v13"
         )
 
     page_count = max(1, (len(filtered) + page_size - 1) // page_size)
-    if int(st.session_state.get("page_v12", 1)) > page_count:
-        st.session_state["page_v12"] = page_count
+    if int(st.session_state.get("page_v13", 1)) > page_count:
+        st.session_state["page_v13"] = page_count
     with result_controls[2]:
         page_number = st.number_input(
-            "Page", min_value=1, max_value=page_count, value=1, step=1, key="page_v12"
+            "Page", min_value=1, max_value=page_count, value=1, step=1, key="page_v13"
         )
 
     start = (int(page_number) - 1) * page_size
@@ -686,44 +665,34 @@ with tabs[1]:
     if page.empty:
         st.info("No cards match the current search and filters.")
     else:
-        for group_start in range(0, len(page), 4):
-            card_columns = st.columns(4)
-            for card_column, (_, card) in zip(
-                card_columns, page.iloc[group_start : group_start + 4].iterrows()
-            ):
-                name = card["Name"]
-                with card_column:
-                    with st.container(border=True):
-                        source = image_url(card.get(image_column, "")) if image_column else ""
-                        if source:
-                            st.image(source, use_container_width=True)
-                        else:
-                            st.markdown("### No image")
-                            st.caption("Add an image URL in Cards Data.")
-
-                        st.markdown(f"**{name}**")
-                        metadata = metadata_for_card(card, columns)
-                        if metadata:
-                            st.caption(metadata)
-                        rules_text = ""
-                        is_mythic = False
-                        if columns["rules"]:
-                            rules_text, is_mythic = parse_mythic_rules(
-                                card.get(columns["rules"], "")
+        with st.spinner("Rendering card previews…"):
+            for group_start in range(0, len(page), 5):
+                card_columns = st.columns(5, gap="small")
+                for card_column, (_, card) in zip(
+                    card_columns, page.iloc[group_start : group_start + 5].iterrows()
+                ):
+                    name = card["Name"]
+                    with card_column:
+                        row_items = tuple(
+                            (str(column_name), str(value))
+                            for column_name, value in card.items()
+                        )
+                        try:
+                            st.image(
+                                render_library_card(row_items),
+                                use_container_width=True,
                             )
-                        if is_mythic:
-                            st.markdown("🟨 **MYTHIC**")
-                        if rules_text:
-                            if len(rules_text) > 180:
-                                rules_text = rules_text[:177].rstrip() + "…"
-                            st.write(rules_text)
+                        except Exception as error:
+                            st.error(f"Could not render {name}")
+                            st.caption(str(error))
 
                         copies = int(st.session_state["selected_cards"].get(name, 0))
-                        if copies:
-                            st.caption(f"In print list: {copies}")
+                        button_label = (
+                            f"Add another ({copies})" if copies else "Add to print list"
+                        )
                         st.button(
-                            "Add to print list",
-                            key=stable_key("gallery_add_v12", name),
+                            button_label,
+                            key=stable_key("gallery_add_v13", name),
                             use_container_width=True,
                             on_click=add_cards,
                             args=(name,),

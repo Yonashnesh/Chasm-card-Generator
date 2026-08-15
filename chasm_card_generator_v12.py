@@ -346,6 +346,8 @@ def draw_card_art(c, row: Dict, x: float, y: float, w: float, h: float) -> bool:
         draw_y = y + (h - draw_height) / 2
 
         c.saveState()
+        c.setFillAlpha(1.0)
+        c.setStrokeAlpha(1.0)
         clipping_path = c.beginPath()
         clipping_path.roundRect(x, y, w, h, 5)
         c.clipPath(clipping_path, stroke=0, fill=0)
@@ -506,6 +508,50 @@ def draw_card(c, row: Dict, x: float, y: float, cw: float, ch: float):
             inner_h,
             normalize_text(row.get("Depth level")),
         )
+
+
+def render_card_preview_png(row: Dict, scale: float = 2.2) -> bytes:
+    """Render one card to PNG through the same ReportLab drawing path as the PDF."""
+    try:
+        import pypdfium2 as pdfium
+    except ImportError as error:
+        raise RuntimeError(
+            "Card Library previews require pypdfium2. Add it to requirements.txt."
+        ) from error
+
+    card_width = mm(CONFIG["card_width_mm"])
+    card_height = mm(CONFIG["card_height_mm"])
+    preview_margin = 1.0
+    pdf_buffer = BytesIO()
+    preview_canvas = canvas.Canvas(
+        pdf_buffer,
+        pagesize=(card_width + 2 * preview_margin, card_height + 2 * preview_margin),
+        pageCompression=1,
+    )
+    draw_card(
+        preview_canvas,
+        row,
+        preview_margin,
+        preview_margin,
+        card_width,
+        card_height,
+    )
+    preview_canvas.showPage()
+    preview_canvas.save()
+
+    document = pdfium.PdfDocument(pdf_buffer.getvalue())
+    page = document[0]
+    bitmap = page.render(scale=scale)
+    preview_image = bitmap.to_pil()
+    png_buffer = BytesIO()
+    try:
+        preview_image.save(png_buffer, format="PNG", optimize=True)
+        return png_buffer.getvalue()
+    finally:
+        preview_image.close()
+        bitmap.close()
+        page.close()
+        document.close()
 
 
 def build_pdf(df: pd.DataFrame):
