@@ -83,6 +83,12 @@ def normalize_column_name(value: str) -> str:
     return re.sub(r"\s+", " ", normalize_text(value)).casefold()
 
 
+def normalize_whole_number(value) -> str:
+    text = normalize_text(value)
+    whole_number = re.fullmatch(r"([+-]?\d+)\.0+", text)
+    return whole_number.group(1) if whole_number else text
+
+
 def parse_mythic_ability(value) -> Tuple[str, bool]:
     ability = normalize_text(value)
     lines = ability.splitlines()
@@ -227,9 +233,9 @@ def parse_depth_values(depth_text: str) -> set[int]:
 def bottom_value(row: Dict) -> str:
     card_type = normalize_text(row.get("Card Type"))
     if card_type in {"Dweller", "Voyager"}:
-        return normalize_text(row.get("Survival/Oxygen"))
+        return normalize_whole_number(row.get("Survival/Oxygen"))
     if card_type == "Event":
-        speed_value = normalize_text(row.get("Reaction(Speed)"))
+        speed_value = normalize_whole_number(row.get("Reaction(Speed)"))
         return f"Speed = {speed_value}" if speed_value else ""
     if card_type == "Stash":
         return normalize_text(row.get("Equip"))
