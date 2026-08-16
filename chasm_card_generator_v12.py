@@ -62,6 +62,14 @@ IMAGE_COLUMN_ALIASES = (
     "קישור לתמונה",
 )
 
+MYTHIC_WORD_PATTERN = re.compile(r"\bmythic\b", re.IGNORECASE)
+MYTHIC_TOKEN_PATTERN = re.compile(
+    r"(?:[ \t]*[,;:|/\\-][ \t]*)?\bmythic\b"
+    r"(?:[ \t]*[,;:|/\\.\-][ \t]*)?",
+    re.IGNORECASE,
+)
+ZERO_WIDTH_TRANSLATION = str.maketrans("", "", "\u200b\u200c\u200d\ufeff")
+
 def mm(value: float) -> float:
     return value * 72.0 / 25.4
 
@@ -76,7 +84,9 @@ def normalize_text(value) -> str:
         pass
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    return str(value).strip()
+    text = str(value).strip()
+    whole_number = re.fullmatch(r"([+-]?\d+)\.0+", text)
+    return whole_number.group(1) if whole_number else text
 
 
 def normalize_column_name(value: str) -> str:
@@ -90,15 +100,17 @@ def normalize_whole_number(value) -> str:
 
 
 def parse_mythic_ability(value) -> Tuple[str, bool]:
-    ability = normalize_text(value)
-    lines = ability.splitlines()
-    is_mythic = any(line.strip().casefold() == "mythic" for line in lines)
+    ability = normalize_text(value).translate(ZERO_WIDTH_TRANSLATION)
+    is_mythic = bool(MYTHIC_WORD_PATTERN.search(ability))
     if not is_mythic:
         return ability, False
 
-    remaining_lines = [
-        line for line in lines if line.strip().casefold() != "mythic"
-    ]
+    remaining_lines = []
+    for line in ability.splitlines():
+        cleaned_line = MYTHIC_TOKEN_PATTERN.sub("", line)
+        cleaned_line = re.sub(r"[ \t]{2,}", " ", cleaned_line).strip()
+        if cleaned_line:
+            remaining_lines.append(cleaned_line)
     return "\n".join(remaining_lines).strip(), True
 
 

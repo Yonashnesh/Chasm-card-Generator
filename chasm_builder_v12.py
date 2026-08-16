@@ -14,6 +14,7 @@ import streamlit as st
 GENERATOR_FILE = "chasm_card_generator_v12.py"
 WORKSHEET_NAME = "Cards Data"
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
+CARD_RENDER_VERSION = "2026-08-16-mythic-inline-v1"
 
 COLUMN_ALIASES = {
     "image": [
@@ -54,6 +55,12 @@ COLUMN_ALIASES = {
 
 def normalize(value: str) -> str:
     return re.sub(r"\s+", " ", str(value).strip()).casefold()
+
+
+def normalize_sheet_value(value) -> str:
+    text = str(value).strip()
+    whole_number = re.fullmatch(r"([+-]?\d+)\.0+", text)
+    return whole_number.group(1) if whole_number else text
 
 
 def stable_key(prefix: str, value: str) -> str:
@@ -100,9 +107,10 @@ def load_sheet(csv_url: str) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=900, max_entries=512, show_spinner=False)
-def render_library_card(row_items) -> bytes:
+def render_library_card(row_items, render_version: str) -> bytes:
     from chasm_card_generator_v12 import render_card_preview_png
 
+    _ = render_version
     return render_card_preview_png(dict(row_items))
 
 
@@ -389,7 +397,12 @@ if "Name" not in dataframe.columns:
 
 dataframe = dataframe[dataframe["Name"].notna()].copy()
 for dataframe_column in dataframe.columns:
-    dataframe[dataframe_column] = dataframe[dataframe_column].fillna("").astype(str).str.strip()
+    dataframe[dataframe_column] = (
+        dataframe[dataframe_column]
+        .fillna("")
+        .astype(str)
+        .map(normalize_sheet_value)
+    )
 
 names = dataframe["Name"].tolist()
 lookup = {normalize(name): name for name in names}
@@ -538,6 +551,7 @@ with tabs[0]:
         selection_signature = (
             tuple(sorted((row["Name"], row["Copies"]) for row in selected_rows)),
             bool(include_images),
+            CARD_RENDER_VERSION,
         )
 
         if st.button("Generate final PDF", type="primary", use_container_width=True):
@@ -679,7 +693,7 @@ with tabs[1]:
                         )
                         try:
                             st.image(
-                                render_library_card(row_items),
+                                render_library_card(row_items, CARD_RENDER_VERSION),
                                 use_container_width=True,
                             )
                         except Exception as error:
