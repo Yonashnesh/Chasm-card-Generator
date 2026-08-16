@@ -280,7 +280,7 @@ def image_source_from_row(row: Dict) -> str:
         if actual_column:
             source = normalize_text(row.get(actual_column))
             if source:
-                return extract_image_source(source)
+                return downloadable_image_url(extract_image_source(source))
     return ""
 
 

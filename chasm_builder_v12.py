@@ -14,7 +14,7 @@ import streamlit as st
 GENERATOR_FILE = "chasm_card_generator_v12.py"
 WORKSHEET_NAME = "Cards Data"
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
-CARD_RENDER_VERSION = "2026-08-16-mythic-inline-v1"
+CARD_RENDER_VERSION = "2026-08-16-drive-links-v2"
 
 COLUMN_ALIASES = {
     "image": [
@@ -414,6 +414,12 @@ st.session_state["selected_cards"] = {
 
 columns = {group: find_column(dataframe, group) for group in COLUMN_ALIASES}
 image_column = columns["image"]
+if image_column:
+    # Convert ordinary Google Drive sharing links once, before the row is used by
+    # the gallery, card renderer, or PDF generator.
+    dataframe[image_column] = dataframe[image_column].map(
+        lambda value: image_url(value) or str(value).strip()
+    )
 cards_with_images = (
     int(dataframe[image_column].map(lambda value: bool(extract_image_source(value))).sum())
     if image_column
